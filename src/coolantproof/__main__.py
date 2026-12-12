@@ -42,6 +42,14 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose.add_argument("--row-id", default="row-r7")
     diagnose.add_argument("--generation", default="preview")
     diagnose.add_argument("--strategy", choices=("wait", "scoped"), default="scoped")
+    verify = subparsers.add_parser(
+        "verify", help="run the public acceptance checks for results A and B"
+    )
+    verify.add_argument(
+        "--db",
+        default="",
+        help="fresh SQLite path for the result B run; default is temporary",
+    )
     return parser
 
 
@@ -67,6 +75,12 @@ def main(argv: list[str] | None = None) -> int:
         with CoolantApplication(args.db) as application:
             serve(application, args.host, args.port)
         return 0
+    if args.command == "verify":
+        from .acceptance import run_acceptance
+
+        result = run_acceptance(args.db or None)
+        _print(result)
+        return 0 if result["passed"] else 1
     with tempfile.TemporaryDirectory(prefix="coolantproof-") as directory:
         database = _database_argument(args.db, directory)
         with CoolantApplication(database) as application:

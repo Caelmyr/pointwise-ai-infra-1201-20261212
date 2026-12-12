@@ -43,10 +43,11 @@ class WorkOrderService:
             ticket.generation,
             ticket.rack_id,
             ticket.worker,
+            ticket.action,
         )
 
     def complete(self, ticket: CompletionTicket) -> StoredOrder:
-        return self.ledger.complete(ticket.order_id, ticket.note)
+        return self.ledger.complete(ticket.order_id, ticket.note, ticket.receipt)
 
     def inspect(self, order_id: str) -> StoredOrder:
         return self.ledger.get_order(order_id)
@@ -120,6 +121,7 @@ class WorkOrderService:
         checks = {
             "generation": order.generation == ticket.generation,
             "rack": order.rack_id == ticket.rack_id,
+            "action": ticket.action is None or order.action == ticket.action,
             "active": self.ledger.active_generation() == ticket.generation,
             "pending": order.status == "pending",
         }

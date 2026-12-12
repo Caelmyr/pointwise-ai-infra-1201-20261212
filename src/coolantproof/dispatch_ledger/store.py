@@ -188,7 +188,12 @@ class DispatchLedger:
         return tuple(self._order(row) for row in rows)
 
     def claim(
-        self, order_id: str, generation: str, rack_id: str, worker: str
+        self,
+        order_id: str,
+        generation: str,
+        rack_id: str,
+        worker: str,
+        action: str | None = None,
     ) -> StoredOrder:
         if not worker.strip():
             raise OrderNotClaimable("worker is required")
@@ -202,6 +207,8 @@ class DispatchLedger:
                     raise KeyError(order_id)
                 if row["generation"] != generation or row["rack_id"] != rack_id:
                     raise OrderNotClaimable("order scope does not match request")
+                if action is not None and row["action"] != action:
+                    raise OrderNotClaimable("order action does not match request")
                 if self.active_generation() != generation:
                     raise OrderNotClaimable("order generation is no longer active")
                 if row["status"] == "claimed":
@@ -230,7 +237,9 @@ class DispatchLedger:
                 raise
         return self._order(updated)
 
-    def complete(self, order_id: str, note: str) -> StoredOrder:
+    def complete(
+        self, order_id: str, note: str, receipt: str | None = None
+    ) -> StoredOrder:
         if not note.strip():
             raise OrderNotClaimable("completion note is required")
         with self._lock:
@@ -243,6 +252,8 @@ class DispatchLedger:
                     raise KeyError(order_id)
                 if row["status"] == "pending":
                     raise OrderNotClaimable("order has not been claimed")
+                if receipt is not None and row["claim_receipt"] != receipt:
+                    raise OrderNotClaimable("claim receipt does not match")
                 if row["status"] == "completed":
                     if row["completion_note"] != note:
                         raise LedgerConflict("completion already recorded with another result")

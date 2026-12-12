@@ -1,4 +1,11 @@
-from .contracts import IngestIssue, IngestResult, IntakeError, Reading
+from .contracts import IngestIssue, IngestResult, IntakeError, IsolatedRack, Reading
 from .normalizer import ManifoldIntake
 
-__all__ = ["IngestIssue", "IngestResult", "IntakeError", "ManifoldIntake", "Reading"]
+__all__ = [
+    "IngestIssue",
+    "IngestResult",
+    "IntakeError",
+    "IsolatedRack",
+    "ManifoldIntake",
+    "Reading",
+]

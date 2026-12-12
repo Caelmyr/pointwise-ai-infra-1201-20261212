@@ -29,12 +29,12 @@ def route_table() -> list[dict[str, str]]:
         {
             "method": "POST",
             "path": "/api/orders/{id}/claim",
-            "purpose": "claim a scoped order",
+            "purpose": "claim a scoped order with generation, rack and action",
         },
         {
             "method": "POST",
             "path": "/api/orders/{id}/complete",
-            "purpose": "record an order result",
+            "purpose": "record an idempotent result carrying the claim receipt",
         },
         {
             "method": "POST",
@@ -116,17 +116,26 @@ def create_handler(application: CoolantApplication) -> type[BaseHTTPRequestHandl
                     return
                 order_match = ORDER_PATH.match(parsed.path)
                 if order_match and order_match.group(2) == "claim":
+                    action = body.get("action")
+                    if not isinstance(action, str) or not action.strip():
+                        raise ValueError("action is required")
                     result = application.claim(
                         order_match.group(1),
                         str(body.get("generation", "")),
                         str(body.get("rack_id", "")),
                         str(body.get("worker", "")),
+                        action.strip(),
                     )
                     self._json(HTTPStatus.OK, result)
                     return
                 if order_match and order_match.group(2) == "complete":
+                    receipt = body.get("receipt")
+                    if not isinstance(receipt, str) or not receipt.strip():
+                        raise ValueError("claim receipt is required")
                     result = application.complete(
-                        order_match.group(1), str(body.get("note", ""))
+                        order_match.group(1),
+                        str(body.get("note", "")),
+                        receipt.strip(),
                     )
                     self._json(HTTPStatus.OK, result)
                     return

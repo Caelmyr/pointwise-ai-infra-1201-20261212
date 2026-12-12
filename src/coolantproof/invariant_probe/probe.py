@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 import time
 import tracemalloc
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from coolantproof.capacity_policy import CapacityPlanner
@@ -38,18 +38,54 @@ def scenario_rows() -> list[dict[str, Any]]:
                     "revision": 1,
                 }
             )
+    # r20 ships one invalid required reading; the item must be isolated
+    # without affecting the rest of the row.
+    rows.append(
+        {
+            "rack_id": "r20",
+            "captured_at": "2026-12-12T02:02:00+08:00",
+            "supply_c": "30",
+            "main_return_c": "N/A",
+            "reference_return_c": "35",
+            "flow_lpm": "20",
+            "source": "branch",
+            "revision": 1,
+        }
+    )
+    # r21 resends the same key and revision with a different value; the
+    # conflict must isolate the rack rather than silently overwrite.
+    for value in ("35", "35.5"):
+        rows.append(
+            {
+                "rack_id": "r21",
+                "captured_at": "2026-12-12T02:03:00+08:00",
+                "supply_c": "30",
+                "main_return_c": value,
+                "reference_return_c": value,
+                "flow_lpm": "20",
+                "source": "branch",
+                "revision": 1,
+            }
+        )
     return rows
+
+
+def _shift_value(value: Any, offset: Decimal) -> Any:
+    try:
+        return str(Decimal(str(value)) + offset)
+    except (InvalidOperation, ValueError):
+        return value
 
 
 def shifted_rows(rows: list[dict[str, Any]], offset: Decimal) -> list[dict[str, Any]]:
     shifted = []
     for row in reversed(rows):
         copy = dict(row)
-        copy["supply_c"] = str(Decimal(row["supply_c"]) + offset)
-        copy["main_return_c"] = str(Decimal(row["main_return_c"]) + offset)
+        copy["supply_c"] = _shift_value(copy["supply_c"], offset)
+        copy["main_return_c"] = _shift_value(copy["main_return_c"], offset)
         if row["reference_return_c"] is not None:
-            copy["reference_return_c"] = str(
-                Decimal(row["reference_return_c"]) + offset
+            copy["reference_return_c"] = _shift_value(
+                copy["reference_return_c"], offset
             )
         shifted.append(copy)
     return shifted
@@ -64,13 +100,19 @@ def analyze(
     intake = ManifoldIntake()
     result = intake.ingest(rows)
     diagnoser = CoolingDiagnoser()
-    diagnosis = diagnoser.evaluate(row_id, generation, intake.by_rack(result))
+    diagnosis = diagnoser.evaluate(
+        row_id,
+        generation,
+        intake.by_rack(result),
+        isolated=result.isolated_racks,
+    )
     planner = CapacityPlanner()
     wait, scoped = planner.alternatives(diagnosis)
     selected = scoped if strategy == "scoped" else wait
     return {
         "accepted": len(result.readings),
-        "issues": [issue.__dict__ for issue in result.issues],
+        "issues": [issue.as_dict() for issue in result.issues],
+        "isolated_racks": [item.as_dict() for item in result.isolated_racks],
         "diagnosis": diagnosis.as_dict(),
         "wait": wait.as_dict(),
         "scoped": scoped.as_dict(),

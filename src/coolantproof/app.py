@@ -9,7 +9,7 @@ from .dispatch_ledger import DispatchLedger, StoredOrder
 from .evidence_scope import apply_positive_gain
 from .invariant_probe import InvariantProbe
 from .manifold_intake import ManifoldIntake, Reading
-from .workorder_service import ClaimTicket, WorkOrderService
+from .workorder_service import ClaimTicket, CompletionTicket, WorkOrderService
 
 
 def reading_payload(reading: Reading) -> dict[str, Any]:
@@ -54,10 +54,13 @@ class CoolantApplication:
     ) -> tuple[Diagnosis, CapacityPlan, list[dict[str, Any]]]:
         ingested = self.intake.ingest(rows)
         diagnosis = self.diagnoser.evaluate(
-            row_id, generation, self.intake.by_rack(ingested)
+            row_id,
+            generation,
+            self.intake.by_rack(ingested),
+            isolated=ingested.isolated_racks,
         )
         plan = self.planner.plan(diagnosis, strategy)
-        return diagnosis, plan, [issue.__dict__ for issue in ingested.issues]
+        return diagnosis, plan, [issue.as_dict() for issue in ingested.issues]
 
     def publish(
         self,
@@ -69,11 +72,12 @@ class CoolantApplication:
         ingested = self.intake.ingest(rows)
         if not ingested.readings:
             raise ValueError("no valid readings")
-        if ingested.quarantined_rows:
-            raise ValueError(f"intake quarantined {ingested.quarantined_rows} rows")
         payload = {
             "row_id": row_id,
             "readings": [reading_payload(item) for item in ingested.readings],
+            "isolated_racks": [
+                item.as_dict() for item in ingested.isolated_racks
+            ],
         }
         created = self.workorders.publish(generation, row_id, payload, parent)
         self.ledger.activate(generation)
@@ -82,6 +86,11 @@ class CoolantApplication:
             "generation": generation,
             "active": self.ledger.active_generation(),
             "accepted": len(ingested.readings),
+            "quarantined_rows": ingested.quarantined_rows,
+            "isolated_racks": [
+                item.as_dict() for item in ingested.isolated_racks
+            ],
+            "issues": [issue.as_dict() for issue in ingested.issues],
         }
 
     def publish_and_plan(
@@ -119,17 +128,24 @@ class CoolantApplication:
         return self.workorders.inspect(order_id).as_dict()
 
     def claim(
-        self, order_id: str, generation: str, rack_id: str, worker: str
+        self,
+        order_id: str,
+        generation: str,
+        rack_id: str,
+        worker: str,
+        action: str | None = None,
     ) -> dict[str, object]:
         order = self.workorders.claim(
-            ClaimTicket(order_id, generation, rack_id, worker)
+            ClaimTicket(order_id, generation, rack_id, worker, action)
         )
         return order.as_dict()
 
-    def complete(self, order_id: str, note: str) -> dict[str, object]:
-        from .workorder_service import CompletionTicket
-
-        return self.workorders.complete(CompletionTicket(order_id, note)).as_dict()
+    def complete(
+        self, order_id: str, note: str, receipt: str | None = None
+    ) -> dict[str, object]:
+        return self.workorders.complete(
+            CompletionTicket(order_id, note, receipt)
+        ).as_dict()
 
     def snapshot(self) -> dict[str, object]:
         active = self.ledger.active_generation()
@@ -149,10 +165,12 @@ class CoolantApplication:
         for order in orders:
             if order["rack_id"] == "r17":
                 claimed = self.claim(
-                    order["order_id"], "v1", "r17", "night-shift"
+                    order["order_id"], "v1", "r17", "night-shift", order["action"]
                 )
                 delivery = self.complete(
-                    claimed["order_id"], "capacity-reduced-and-verified"
+                    claimed["order_id"],
+                    "capacity-reduced-and-verified",
+                    claimed["claim_receipt"],
                 )
                 break
         orders = self.list_orders()
@@ -163,6 +181,7 @@ class CoolantApplication:
             "plan": result["plan"],
             "orders": orders,
             "delivery": delivery,
+            "isolated_racks": result["diagnosis"]["isolated_racks"],
             "alternatives": {
                 "wait_capacity_kw": comparison["wait"]["signed_capacity_kw"],
                 "scoped_capacity_kw": comparison["scoped"]["signed_capacity_kw"],

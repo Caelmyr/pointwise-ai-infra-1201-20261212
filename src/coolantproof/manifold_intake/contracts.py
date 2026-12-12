@@ -32,6 +32,33 @@ class IngestIssue:
     code: str
     detail: str
 
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "row_number": self.row_number,
+            "code": self.code,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True)
+class IsolatedRack:
+    """A rack whose evidence cannot be trusted for this batch.
+
+    The rack is kept out of the canonical evidence set; the reason records
+    why (an invalid required reading or a revision conflict).
+    """
+
+    rack_id: str
+    reason: str
+    detail: str
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "rack_id": self.rack_id,
+            "reason": self.reason,
+            "detail": self.detail,
+        }
+
 
 @dataclass(frozen=True)
 class IngestResult:
@@ -39,6 +66,7 @@ class IngestResult:
     issues: tuple[IngestIssue, ...] = field(default_factory=tuple)
     accepted_rows: int = 0
     quarantined_rows: int = 0
+    isolated_racks: tuple[IsolatedRack, ...] = field(default_factory=tuple)
 
     @property
     def ok(self) -> bool:

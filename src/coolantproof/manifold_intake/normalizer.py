@@ -4,7 +4,14 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
-from .contracts import MISSING_VALUES, IngestIssue, IngestResult, IntakeError, Reading
+from .contracts import (
+    MISSING_VALUES,
+    IngestIssue,
+    IngestResult,
+    IntakeError,
+    IsolatedRack,
+    Reading,
+)
 
 
 NUMERIC_FIELDS = {
@@ -95,9 +102,18 @@ def _numeric_signature(reading: Reading) -> tuple[object, ...]:
     )
 
 
-def deduplicate(readings: Iterable[Reading]) -> tuple[tuple[Reading, ...], list[tuple[str, str]]]:
+def _signature_key(reading: Reading) -> tuple[str, ...]:
+    """A total, input-order-independent ordering for conflicting readings."""
+    return tuple(
+        "" if value is None else str(value) for value in _numeric_signature(reading)
+    )
+
+
+def deduplicate(
+    readings: Iterable[Reading],
+) -> tuple[tuple[Reading, ...], list[tuple[tuple[str, str, str], str]]]:
     chosen: dict[tuple[str, str, str], Reading] = {}
-    conflicts: list[tuple[str, str]] = []
+    conflicts: list[tuple[tuple[str, str, str], str]] = []
     for reading in sorted(readings, key=lambda item: (item.identity(), -item.revision)):
         key = reading.identity()
         previous = chosen.get(key)
@@ -108,12 +124,14 @@ def deduplicate(readings: Iterable[Reading]) -> tuple[tuple[Reading, ...], list[
             continue
         if reading.revision == previous.revision:
             if _numeric_signature(reading) != _numeric_signature(previous):
-                conflicts.append(("/".join(key), "same_revision_conflict"))
+                conflicts.append((key, "same_revision_conflict"))
+                if _signature_key(reading) < _signature_key(previous):
+                    chosen[key] = reading
             continue
         if reading.revision == previous.revision + 1:
             chosen[key] = reading
         else:
-            conflicts.append(("/".join(key), "revision_gap"))
+            conflicts.append((key, "revision_gap"))
     ordered = tuple(
         sorted(
             chosen.values(),
@@ -129,22 +147,39 @@ class ManifoldIntake:
     def ingest(self, rows: Iterable[dict[str, Any]]) -> IngestResult:
         parsed: list[Reading] = []
         issues: list[IngestIssue] = []
+        invalid_racks: dict[str, str] = {}
         for row_number, row in enumerate(rows, 1):
             try:
                 parsed.append(parse_reading(row))
             except (IntakeError, TypeError, AttributeError) as exc:
                 issues.append(IngestIssue(row_number, "invalid_reading", str(exc)))
+                rack = _text(row.get("rack_id")) if isinstance(row, dict) else ""
+                if rack and len(rack) <= 40:
+                    invalid_racks.setdefault(rack, str(exc))
         clean, conflicts = deduplicate(parsed)
+        conflict_racks: dict[str, str] = {}
         for row_number, (identity, code) in enumerate(conflicts, 1):
             issues.append(
                 IngestIssue(
                     row_number,
                     code,
-                    f"conflicting readings for {identity}",
+                    f"conflicting readings for {'/'.join(identity)}",
                 )
             )
+            conflict_racks.setdefault(identity[0], code)
+        valid_racks = {item.rack_id for item in clean}
+        isolated: list[IsolatedRack] = []
+        for rack, code in sorted(conflict_racks.items()):
+            isolated.append(
+                IsolatedRack(rack, code, f"rack evidence isolated after {code}")
+            )
+        for rack, detail in sorted(invalid_racks.items()):
+            if rack not in valid_racks and rack not in conflict_racks:
+                isolated.append(IsolatedRack(rack, "invalid_reading", detail))
         quarantined = len([issue for issue in issues if issue.code != "superseded"])
-        return IngestResult(clean, tuple(issues), len(parsed), quarantined)
+        return IngestResult(
+            clean, tuple(issues), len(parsed), quarantined, tuple(isolated)
+        )
 
     def by_rack(self, result: IngestResult) -> dict[str, tuple[Reading, ...]]:
         grouped: dict[str, list[Reading]] = {}

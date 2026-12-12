@@ -9,12 +9,14 @@ class ClaimTicket:
     generation: str
     rack_id: str
     worker: str
+    action: str | None = None
 
 
 @dataclass(frozen=True)
 class CompletionTicket:
     order_id: str
     note: str
+    receipt: str | None = None
 
 
 @dataclass(frozen=True)

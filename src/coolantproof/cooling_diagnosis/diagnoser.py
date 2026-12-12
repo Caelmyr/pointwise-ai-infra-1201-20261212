@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from collections import Counter
+from decimal import Decimal
 
 from coolantproof.evidence_scope import EvidenceScope, RackEvidence, ScopeThresholds
-from coolantproof.manifold_intake import Reading
+from coolantproof.manifold_intake import IsolatedRack, Reading
 
 from .contracts import Diagnosis, RackDiagnosis
 
@@ -14,6 +15,7 @@ ACTION_BY_STATUS = {
     "probe_bias": "inspect_probe",
     "missing_reference": "collect_reference",
     "insufficient": "collect_reference",
+    "isolated": "review_evidence",
 }
 
 
@@ -32,6 +34,22 @@ def diagnosis_for_rack(item: RackEvidence) -> RackDiagnosis:
         reference_mean_c=item.reference_mean_c,
         eligible_capacity_kw=capacity,
         reason=item.reason,
+        pair_count=item.pair_count,
+        reference_count=item.reference_count,
+    )
+
+
+def isolated_diagnosis(item: IsolatedRack) -> RackDiagnosis:
+    return RackDiagnosis(
+        rack_id=item.rack_id,
+        status="isolated",
+        action=ACTION_BY_STATUS["isolated"],
+        main_mean_c=Decimal(0),
+        reference_mean_c=None,
+        eligible_capacity_kw=Decimal(0),
+        reason=item.reason,
+        pair_count=0,
+        reference_count=0,
     )
 
 
@@ -52,6 +70,7 @@ def build_diagnosis(
     row_id: str,
     evidence_generation: str,
     evidence: tuple[RackEvidence, ...],
+    isolated: Sequence[IsolatedRack] = (),
 ) -> Diagnosis:
     normalized_row = row_id.strip()
     normalized_generation = evidence_generation.strip()
@@ -59,7 +78,9 @@ def build_diagnosis(
         raise ValueError("row_id is required")
     if not normalized_generation:
         raise ValueError("evidence_generation is required")
-    racks = tuple(diagnosis_for_rack(item) for item in sorted(evidence, key=lambda x: x.rack_id))
+    diagnosed = [diagnosis_for_rack(item) for item in evidence]
+    quarantined = [isolated_diagnosis(item) for item in isolated]
+    racks = tuple(sorted([*diagnosed, *quarantined], key=lambda x: x.rack_id))
     identifiers = [item.rack_id for item in racks]
     if len(identifiers) != len(set(identifiers)):
         raise ValueError("duplicate rack evidence")
@@ -104,17 +125,23 @@ class CoolingDiagnoser:
         row_id: str,
         evidence_generation: str,
         readings: Mapping[str, tuple[Reading, ...]],
+        isolated: Sequence[IsolatedRack] = (),
     ) -> Diagnosis:
-        evidence = self.scope.evaluate(readings)
-        return build_diagnosis(row_id, evidence_generation, evidence)
+        blocked = {item.rack_id for item in isolated}
+        scoped = {
+            rack: rows for rack, rows in readings.items() if rack not in blocked
+        }
+        evidence = self.scope.evaluate(scoped)
+        return build_diagnosis(row_id, evidence_generation, evidence, isolated)
 
     def from_evidence(
         self,
         row_id: str,
         evidence_generation: str,
         evidence: tuple[RackEvidence, ...],
+        isolated: Sequence[IsolatedRack] = (),
     ) -> Diagnosis:
-        return build_diagnosis(row_id, evidence_generation, evidence)
+        return build_diagnosis(row_id, evidence_generation, evidence, isolated)
 
     def get_rack(self, report: Diagnosis, rack_id: str) -> RackDiagnosis:
         return rack_by_id(report, rack_id)
