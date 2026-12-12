@@ -1,0 +1,68 @@
+{
+  "row_id": "row-r7",
+  "generation": "v1",
+  "strategy": "scoped",
+  "parent": null,
+  "rows": [
+    {
+      "rack_id": "r17",
+      "captured_at": "2026-12-12T02:00:00+08:00",
+      "supply_c": "30 C",
+      "main_return_c": "34 C",
+      "reference_return_c": "34 C",
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    },
+    {
+      "rack_id": "r17",
+      "captured_at": "2026-12-12T02:01:00+08:00",
+      "supply_c": "30.1 C",
+      "main_return_c": "34.1 C",
+      "reference_return_c": "34.1 C",
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    },
+    {
+      "rack_id": "r18",
+      "captured_at": "2026-12-12T02:00:00+08:00",
+      "supply_c": "30 C",
+      "main_return_c": "36 C",
+      "reference_return_c": "32 C",
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    },
+    {
+      "rack_id": "r18",
+      "captured_at": "2026-12-12T02:01:00+08:00",
+      "supply_c": "30 C",
+      "main_return_c": "36 C",
+      "reference_return_c": "32 C",
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    },
+    {
+      "rack_id": "r19",
+      "captured_at": "2026-12-12T02:00:00+08:00",
+      "supply_c": "30 C",
+      "main_return_c": "35 C",
+      "reference_return_c": null,
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    },
+    {
+      "rack_id": "r19",
+      "captured_at": "2026-12-12T02:01:00+08:00",
+      "supply_c": "30 C",
+      "main_return_c": "35 C",
+      "reference_return_c": null,
+      "flow_lpm": "20 L/min",
+      "source": "branch",
+      "revision": 1
+    }
+  ]
+}

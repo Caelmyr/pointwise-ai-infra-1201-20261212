@@ -1,0 +1,13 @@
+{
+  "wait": {
+    "signed_capacity_kw": "0",
+    "orders": 1,
+    "scope": "entire row"
+  },
+  "scoped": {
+    "signed_capacity_kw": "30.000",
+    "orders": 3,
+    "released_racks": ["r17", "r18"],
+    "held_racks": ["r19"]
+  }
+}

@@ -1,0 +1,8 @@
+services:
+  app:
+    build: .
+    ports:
+      - "24390:24390"
+    environment:
+      COOLANT_PORT: "24390"
+    command: ["python3", "-m", "coolantproof", "serve", "--db", "/tmp/coolant.sqlite3", "--host", "0.0.0.0", "--port", "24390"]
